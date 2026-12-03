@@ -109,20 +109,17 @@ router.put('/update/:id', editor, asyncRoute(async (req, res) => {
 router.put('/register', editor, asyncRoute(async (req, res) => {
   const eventId = objectId(req.query.event);
   const clientId = objectId(req.query.client);
-  const event = await eventById(eventId, req);
+  await eventById(eventId, req);
   await clientById(clientId, req);
-  // Preserve the template's registration behavior here. Atomic/idempotent
-  // registration and the required B1 response messages are the next task.
-  if ((event.attendees || []).some((id) => String(id) === clientId)) {
-    throw new HttpError(400, 'Client already added to event');
-  }
+  // Atomic set membership prevents duplicate attendees under concurrent requests.
   const result = await events.updateOne(
     withOrg({ _id: eventId }, req),
-    { $push: { attendees: clientId } },
+    { $addToSet: { attendees: clientId } },
     { runValidators: true }
   );
   if (!result.matchedCount) throw new HttpError(404, 'Event not found');
-  return res.status(200).send('Client added to event');
+  if (!result.modifiedCount) return res.status(200).json({ message: 'Already registered' });
+  return res.status(200).json({ eventId, clientId });
 }));
 
 router.put('/deregister', editor, asyncRoute(async (req, res) => {
@@ -130,14 +127,15 @@ router.put('/deregister', editor, asyncRoute(async (req, res) => {
   const clientId = objectId(req.query.client);
   await eventById(eventId, req);
   await clientById(clientId, req);
-  // Preserve the existing success response; B1 adds the explicit absent case.
+  // Registration has one source of truth: events.attendees.
   const result = await events.updateOne(
     withOrg({ _id: eventId }, req),
     { $pull: { attendees: clientId } },
     { runValidators: true }
   );
   if (!result.matchedCount) throw new HttpError(404, 'Event not found');
-  return res.status(200).send('Client deregistered with event');
+  if (!result.modifiedCount) return res.status(200).json({ message: 'Not registered' });
+  return res.status(200).json({ eventId, clientId });
 }));
 
 router.delete('/:id', editor, asyncRoute(async (req, res) => {
