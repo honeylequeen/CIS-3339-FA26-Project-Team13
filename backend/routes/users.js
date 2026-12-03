@@ -1,6 +1,7 @@
 // This file contains all API endpoints for interacting with the "users" collection in the MongoDB database
 const express = require('express');
 const router = express.Router();
+const { HttpError } = require('../middleware/errors');
 // import bcrypt for comparing password to hashed password
 const bcrypt = require('bcrypt');
 // import JWT (JSON Web Token) to create a web token to the user after a successful login - allows user to make API calls
@@ -12,18 +13,18 @@ const { users } = require('../models/models');
 const org = process.env.ORG_ID;
 
 // API endpoint to handle login
-router.post('/login', async (req, res) => {
+router.post('/login', async (req, res, next) => {
   const { username, password } = req.body;
 
   try {
     const user = await users.findOne({ username: username, org: org });
     if (!user) {
-      return res.status(400).json({ message: 'Invalid username' });
+      return next(new HttpError(400, 'Invalid username'));
     }
 
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
-      return res.status(400).json({ message: 'Invalid username or password' });
+      return next(new HttpError(400, 'Invalid username or password'));
     }
 
     const payload = {
@@ -35,8 +36,9 @@ router.post('/login', async (req, res) => {
     const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '30d' });
     res.json({ token });
   } catch (err) {
-    res.status(500).send('Server error');
+    next(err);
   }
 });
 
 module.exports = router;
+

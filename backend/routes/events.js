@@ -1,6 +1,7 @@
 // This file contains API endpoints for interacting with the "events" collection in the MongoDB database
 const express = require("express");
 const router = express.Router();
+const { HttpError } = require('../middleware/errors');
 
 const org = process.env.ORG_ID;
 
@@ -30,7 +31,7 @@ router.get("/id/:id", authMiddleWare, (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send("Event not found");
+      next(new HttpError(404, "Event not found"));
     } else {
       res.json(data);
     }
@@ -49,7 +50,7 @@ router.get("/search/", authMiddleWare, (req, res, next) => {
       dbQuery.date = req.query.eventDate;
       break;
     default:
-      return res.status(400).send("invalid searchBy");
+      return next(new HttpError(400, "invalid searchBy"));
   }
   events.find(dbQuery, (error, data) => {
     if (error) {
@@ -95,7 +96,7 @@ router.get("/attendees/:id", authMiddleWare, (req, res, next) => {
       return next(error);
     } else {
       if (!event)
-        res.status(400).send("Event not found")
+        next(new HttpError(404, "Event not found"))
       else {
         const attendeeIds = event.attendees.map((attendee) =>
           attendee.toString()
@@ -175,7 +176,7 @@ router.put("/register", authMiddleWare, (req, res, next) => {
             }
           );
         } else {
-          res.status(400).send("Client already added to event");
+          next(new HttpError(400, "Client already added to event"));
         }
       }
     }
@@ -213,7 +214,7 @@ router.delete("/:id", authMiddleWare, (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send("Event not found");
+      next(new HttpError(404, "Event not found"));
     } else {
       // only delete event if no clients are signed up
       if (data.attendees.length === 0) {
@@ -223,14 +224,14 @@ router.delete("/:id", authMiddleWare, (req, res, next) => {
             if (error) {
               return next(error);
             } else if (!data) {
-              res.status(400).send("Event not found");
+              next(new HttpError(404, "Event not found"));
             } else {
               res.status(200).send("Event deleted successfully");
             }
           }
         );
       } else {
-        res.status(400).send("Event has attendees and can't be deleted.");
+        next(new HttpError(400, "Event has attendees and can't be deleted."));
       }
     }
   });
@@ -252,3 +253,4 @@ router.get("/attendance", (req, res, next) => {
 });
 
 module.exports = router;
+

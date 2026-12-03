@@ -1,6 +1,7 @@
 // This file contains API endpoints for interacting with the "services" collection of the MongoDB database
 const express = require('express');
 const router = express.Router();
+const { HttpError, asyncRoute } = require('../middleware/errors');
 
 // import services schema
 const { services, events } = require('../models/models');
@@ -30,7 +31,7 @@ router.get('/id/:id', authMiddleWare, (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send('Service not found');
+      next(new HttpError(404, 'Service not found'));
     } else {
       res.json(data);
     }
@@ -51,7 +52,7 @@ router.get('/search', authMiddleWare, (req, res, next) => {
       };
       break;
     default:
-      return res.status(400).send('invalid searchBy');
+      return next(new HttpError(400, 'invalid searchBy'));
   }
   services.find(dbQuery, (error, data) => {
     if (error) {
@@ -82,7 +83,7 @@ router.put('/update/:id', authMiddleWare, (req, res, next) => {
       return next(error);
     } else {
       if (!data)
-        res.status(400).send("Service not found.")
+        next(new HttpError(404, "Service not found."))
       else
         res.status(201).send('Service updated successfully');
     }
@@ -90,14 +91,12 @@ router.put('/update/:id', authMiddleWare, (req, res, next) => {
 });
 
 // API endpoint to hard DELETE event by ID
-router.delete('/:id', authMiddleWare, async (req, res, next) => {
+router.delete('/:id', authMiddleWare, asyncRoute(async (req, res, next) => {
   // only delete service if no events are using that service
   const serviceEvents = await events.find({ services: req.params.id, org: org })
 
   if (serviceEvents.length !== 0) {
-    res
-        .status(400)
-        .send('Service can not be deleted since it is being used by events.');
+    next(new HttpError(400, 'Service can not be deleted since it is being used by events.'));
     return;
   }
 
@@ -105,7 +104,7 @@ router.delete('/:id', authMiddleWare, async (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send('Service not found');
+      next(new HttpError(404, 'Service not found'));
     } else {
       services.findOneAndDelete(
         { _id: req.params.id, org: org },
@@ -113,7 +112,7 @@ router.delete('/:id', authMiddleWare, async (req, res, next) => {
           if (error) {
             return next(error);
           } else if (!data) {
-            res.status(400).send('Service not found');
+            next(new HttpError(404, 'Service not found'));
           } else {
             res.status(200).send('Service deleted successfully');
           }
@@ -121,6 +120,7 @@ router.delete('/:id', authMiddleWare, async (req, res, next) => {
       );
     }
   });
-});
+}));
 
 module.exports = router;
+

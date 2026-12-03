@@ -1,6 +1,7 @@
 // This file contains API endpoints for interacting with "org" collection in MongoDB database
 const express = require('express');
 const router = express.Router();
+const { HttpError } = require('../middleware/errors');
 require('dotenv').config();
 
 // importing data model schemas
@@ -12,7 +13,7 @@ router.get('/', (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send('Organization not found');
+      next(new HttpError(404, 'Organization not found'));
     } else {
       res.json(data.name);
     }
@@ -20,3 +21,4 @@ router.get('/', (req, res, next) => {
 });
 
 module.exports = router;
+

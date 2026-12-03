@@ -3,6 +3,7 @@
 // Import functionalities
 const express = require('express');
 const router = express.Router();
+const { HttpError } = require('../middleware/errors');
 
 // Middleware for authorization. For API calls that require authorization, this middleware checks if the header of API calls have a valid security token. If no security token or invalid security token, then the API call is not made.
 const authMiddleWare = require('../auth/authMiddleWare');
@@ -15,12 +16,12 @@ const { ObjectId } = require('mongodb');
 const org = process.env.ORG_ID;
 
 // API Endpoint to Get all clients
-router.get('/', authMiddleWare, async (req, res) => {
+router.get('/', authMiddleWare, async (req, res, next) => {
   try {
     const cli = await clients.find({});
     res.json(cli);
   } catch (err) {
-    res.status(500).send(err.message);
+    next(err);
   }
 });
 
@@ -30,7 +31,7 @@ router.get('/id/:id', authMiddleWare, (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send('Client not found');
+      next(new HttpError(404, 'Client not found'));
     } else {
       res.json(data);
     }
@@ -73,7 +74,7 @@ router.get('/search', authMiddleWare, (req, res, next) => {
       }
       break;
     default:
-      return res.status(400).send("invalid searchBy");
+      return next(new HttpError(400, "invalid searchBy"));
   }
 
   dbQuery["$and"] = queryArray;
@@ -106,7 +107,7 @@ router.put("/update/:id", authMiddleWare, (req, res, next) => {
       return next(error);
     } else {
       if (!data)
-        res.status(400).send("Client not found.")
+        next(new HttpError(404, "Client not found."))
       else
         res.status(201).send("Client updated successfully");
     }
@@ -119,7 +120,7 @@ router.delete("/:id", authMiddleWare, (req, res, next) => {
     if (error) {
       return next(error);
     } else if (!data) {
-      res.status(400).send("Client not found");
+      next(new HttpError(404, "Client not found"));
     } else {
       events.find({ attendees: req.params.id, org: org }, (error, data) => {
         if (error) {
@@ -131,13 +132,13 @@ router.delete("/:id", authMiddleWare, (req, res, next) => {
               if (error) {
                 return next(error);
               } else if (!data) {
-                res.status(400).send('Client not found');
+                next(new HttpError(404, 'Client not found'));
               } else {
                 res.status(200).send("Client deleted successfully");
               }
             });
           else 
-            res.status(406).send("Client is signed up for events and can't be deleted.");
+            next(new HttpError(406, "Client is signed up for events and can't be deleted."));
         }
       });
     }
@@ -171,3 +172,4 @@ router.get('/byzip', (req, res, next) => {
 });
 
 module.exports = router;
+
