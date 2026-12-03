@@ -1,175 +1,71 @@
-// This file stores all the API endpoints for making calls to the "clients" collection in the MongoDB database
-
-// Import functionalities
 const express = require('express');
-const router = express.Router();
-const { HttpError } = require('../middleware/errors');
-
-// Middleware for authorization. For API calls that require authorization, this middleware checks if the header of API calls have a valid security token. If no security token or invalid security token, then the API call is not made.
-const authMiddleWare = require('../auth/authMiddleWare');
-
-// importing data model schemas
 const { clients, events } = require('../models/models');
-const { ObjectId } = require('mongodb');
+const { requireAuth, requireRole } = require('../auth/authMiddleWare');
+const { HttpError, asyncRoute } = require('../middleware/errors');
+const { withOrg, objectId, fields, escapeRegex } = require('../utils/organization');
+const router = express.Router();
+router.use(requireAuth);
+const editor = requireRole('editor');
+const clientFields = ['firstName', 'middleName', 'lastName', 'email', 'phoneNumber', 'address'];
 
-// reading the org id from the environment variable
-const org = process.env.ORG_ID;
+router.get('/', asyncRoute(async (req, res) => {
+  res.json(await clients.find(withOrg({}, req, 'orgs')));
+}));
 
-// API Endpoint to Get all clients
-router.get('/', authMiddleWare, async (req, res, next) => {
-  try {
-    const cli = await clients.find({});
-    res.json(cli);
-  } catch (err) {
-    next(err);
+router.get('/byzip', asyncRoute(async (req, res) => {
+  res.json(await clients.aggregate([
+    { $match: withOrg({ 'address.zip': { $exists: true, $ne: '' } }, req, 'orgs') },
+    { $group: { _id: '$address.zip', count: { $sum: 1 } } }
+  ]));
+}));
+
+router.get('/search', asyncRoute(async (req, res) => {
+  let filter;
+  if (req.query.searchBy === 'name') {
+    filter = {};
+    if (req.query.firstName) filter.firstName = { $regex: escapeRegex(req.query.firstName), $options: 'i' };
+    if (req.query.lastName) filter.lastName = { $regex: escapeRegex(req.query.lastName), $options: 'i' };
+  } else if (req.query.searchBy === 'number') {
+    filter = { 'phoneNumber.primary': { $regex: escapeRegex(req.query.phoneNumber), $options: 'i' } };
+  } else {
+    throw new HttpError(400, 'Invalid searchBy');
   }
-});
+  res.json(await clients.find(withOrg(filter, req, 'orgs')));
+}));
 
-// API endpoint to GET single client by ID
-router.get('/id/:id', authMiddleWare, (req, res, next) => {
-  clients.findOne({ _id : req.params.id, orgs: org }, (error, data) => {
-    if (error) {
-      return next(error);
-    } else if (!data) {
-      next(new HttpError(404, 'Client not found'));
-    } else {
-      res.json(data);
-    }
-  });
-});
+router.get('/id/:id', asyncRoute(async (req, res) => {
+  const client = await clients.findOne(withOrg({ _id: objectId(req.params.id) }, req, 'orgs'));
+  if (!client) throw new HttpError(404, 'Client not found');
+  res.json(client);
+}));
 
-// API endpoint to GET entries based on search query
-// Ex: '...?firstName=Bob&lastName=&searchBy=name'
-router.get('/search', authMiddleWare, (req, res, next) => {
-  const dbQuery = { orgs: org };
-  let queryArray = [];
-  let regexOptions = 'i';
+router.post('/', editor, asyncRoute(async (req, res) => {
+  const client = fields(req.body, clientFields);
+  client.orgs = [req.user.orgId];
+  await clients.create(client);
+  res.status(200).send('New client created successfully');
+}));
 
-  switch (req.query.searchBy) {
-    case "name":
-      if (req.query.firstName) {
-        const firstNameRegex = new RegExp(
-          `.*${req.query.firstName}.*`,
-          regexOptions
-        );
-        queryArray.push({ firstName: { $regex: firstNameRegex } });
-      }
-      if (req.query.lastName) {
-        const lastNameRegex = new RegExp(
-          `.*${req.query.lastName}.*`,
-          regexOptions
-        );
-        queryArray.push({ lastName: { $regex: lastNameRegex } });
-      }
-      break;
-    case "number":
-      if (req.query.phoneNumber) {
-        const phoneNumberRegex = new RegExp(
-          `.*${req.query.phoneNumber}.*`,
-          regexOptions
-        );
-        queryArray.push({
-          "phoneNumber.primary": { $regex: phoneNumberRegex },
-        });
-      }
-      break;
-    default:
-      return next(new HttpError(400, "invalid searchBy"));
-  }
-
-  dbQuery["$and"] = queryArray;
-  clients.find(dbQuery, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      res.json(data);
-    }
-  });
-});
-
-// POST create new client
-router.post('/', authMiddleWare, (req, res, next) => {
-  const newClient = req.body;
-  newClient.orgs = [org];
-  clients.create(newClient, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      res.status(200).send("New client created successfully");
-    }
-  });
-});
-
-// API endpoint to PUT update client
-router.put("/update/:id", authMiddleWare, (req, res, next) => {
-  clients.findByIdAndUpdate(req.params.id, req.body, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      if (!data)
-        next(new HttpError(404, "Client not found."))
-      else
-        res.status(201).send("Client updated successfully");
-    }
-  });
-});
-
-// API endpoint to hard delete client by ID, can be only be done if client is not signed up for events
-router.delete("/:id", authMiddleWare, (req, res, next) => {
-  clients.findOne({ _id : req.params.id, orgs: org }, (error, data) => {
-    if (error) {
-      return next(error);
-    } else if (!data) {
-      next(new HttpError(404, "Client not found"));
-    } else {
-      events.find({ attendees: req.params.id, org: org }, (error, data) => {
-        if (error) {
-          return next(error);
-        } else {
-          // only delete event if no client is not signed up for any event
-          if (data.length === 0)
-            clients.findByIdAndDelete(req.params.id, (error, data) => {
-              if (error) {
-                return next(error);
-              } else if (!data) {
-                next(new HttpError(404, 'Client not found'));
-              } else {
-                res.status(200).send("Client deleted successfully");
-              }
-            });
-          else 
-            next(new HttpError(406, "Client is signed up for events and can't be deleted."));
-        }
-      });
-    }
-  });
-});
-
-// GET clients by zip code for dashboard
-router.get('/byzip', (req, res, next) => {
-  clients.aggregate(
-    [
-      {
-        $match: {
-          "address.zip": { $exists: true, $ne: "" }
-        }
-      },
-      {
-        $group: {
-          _id: "$address.zip",
-          count: { $sum: 1 }
-        }
-      }
-    ],
-    (error, data) => {
-      if (error) {
-        return next(error);
-      } else {
-        return res.json(data);
-      }
-    }
+router.put('/update/:id', editor, asyncRoute(async (req, res) => {
+  const client = await clients.findOneAndUpdate(
+    withOrg({ _id: objectId(req.params.id) }, req, 'orgs'),
+    { $set: fields(req.body, clientFields) },
+    { new: true, runValidators: true }
   );
-});
+  if (!client) throw new HttpError(404, 'Client not found');
+  res.status(200).send('Client updated successfully');
+}));
+
+router.delete('/:id', editor, asyncRoute(async (req, res) => {
+  const id = objectId(req.params.id);
+  const filter = withOrg({ _id: id }, req, 'orgs');
+  if (!(await clients.findOne(filter))) throw new HttpError(404, 'Client not found');
+  if (await events.exists(withOrg({ attendees: id }, req))) {
+    throw new HttpError(400, "Client is signed up for events and can't be deleted");
+  }
+  if (!(await clients.findOneAndDelete(filter))) throw new HttpError(404, 'Client not found');
+  res.send('Client deleted successfully');
+}));
 
 module.exports = router;
 
