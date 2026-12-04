@@ -6,10 +6,16 @@ require('dotenv').config();
 const { HttpError, errorHandler } = require('./middleware/errors');
 
 const app = express();
+// CORS_ORIGIN can list more than one exact origin, separated by commas, so both the
+// dev server (5173) and the production preview (4173) work:
+// CORS_ORIGIN=http://localhost:5173,http://localhost:4173
+const allowedOrigins = () =>
+  (process.env.CORS_ORIGIN || '').split(',').map((o) => o.trim()).filter(Boolean);
+
 app.use(cors({
   origin(origin, callback) {
-    // CLI clients send no Origin. Browser requests must match the configured UI.
-    if (!origin || origin === process.env.CORS_ORIGIN) return callback(null, true);
+    // CLI clients send no Origin. Browser requests must match one of the configured UIs.
+    if (!origin || allowedOrigins().includes(origin)) return callback(null, true);
     return callback(new HttpError(403, 'Origin not allowed'));
   }
 }));
@@ -36,9 +42,12 @@ async function start() {
     if (!process.env[key]) throw new Error('Missing configuration');
   }
   if (!/^[a-f0-9]{24}$/i.test(process.env.ORG_ID)) throw new Error('Invalid organization');
-  const origin = new URL(process.env.CORS_ORIGIN);
-  if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== process.env.CORS_ORIGIN) {
-    throw new Error('CORS_ORIGIN must be one exact origin without a trailing slash');
+  // check every listed origin (each must be exact, with no trailing slash)
+  for (const value of allowedOrigins()) {
+    const origin = new URL(value);
+    if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== value) {
+      throw new Error('Each CORS_ORIGIN entry must be one exact origin without a trailing slash');
+    }
   }
   mongoose.set('strictQuery', false);
   await mongoose.connect(process.env.MONGO_URL);

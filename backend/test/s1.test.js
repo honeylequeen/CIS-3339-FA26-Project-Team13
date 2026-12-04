@@ -231,7 +231,7 @@ test('login signs a tenant-aware token and hides which credential failed', async
     let claims;
     load('routes/users.js', {
       express: { Router: () => ({ post(url, handler) { login = handler; } }) },
-      bcrypt: { compare: async () => scenario.match },
+      bcryptjs: { compare: async () => scenario.match }, // users.js now uses bcryptjs
       jsonwebtoken: { sign(payload, secret, options) {
         claims = payload;
         assert.equal(options.algorithm, 'HS256');

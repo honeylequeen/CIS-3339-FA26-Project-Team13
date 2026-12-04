@@ -1,5 +1,7 @@
 const express = require('express');
-const bcrypt = require('bcrypt');
+// bcryptjs is the same bcrypt hashing in plain JavaScript. The native 'bcrypt'
+// package needs C++ build tools and failed to install on Windows with Node 22.
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { users } = require('../models/models');
 const { HttpError, asyncRoute } = require('../middleware/errors');

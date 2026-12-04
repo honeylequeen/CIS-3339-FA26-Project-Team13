@@ -30,7 +30,9 @@ const userDataSchema = new Schema(
     },
     username: {
       type: String,
-      required: true
+      required: true,
+      // D1: usernames are unique, so running db:init twice can't create a second "admin"
+      unique: true
     },
     password: {
       type: String,
@@ -42,7 +44,9 @@ const userDataSchema = new Schema(
     },
     org: {
       type: mongoose.Schema.Types.ObjectId,
-      ref: 'org'
+      ref: 'org',
+      // every user belongs to an organization; it goes into their login token
+      required: true
     }
   },
   {
