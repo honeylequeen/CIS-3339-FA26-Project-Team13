@@ -1,126 +1,58 @@
-// This file contains API endpoints for interacting with the "services" collection of the MongoDB database
 const express = require('express');
-const router = express.Router();
-
-// import services schema
 const { services, events } = require('../models/models');
+const { requireAuth, requireRole } = require('../auth/authMiddleWare');
+const { HttpError, asyncRoute } = require('../middleware/errors');
+const { withOrg, objectId, fields, escapeRegex } = require('../utils/organization');
+const router = express.Router();
+router.use(requireAuth);
+const editor = requireRole('editor');
+const serviceFields = ['name', 'description', 'status'];
 
-// Middleware for authorization. For API calls that require authorization, this middleware checks if the header of API calls have a valid security token. If no security token or invalid security token, then the API call is not made.
-const authMiddleWare = require('../auth/authMiddleWare');
+router.get('/', asyncRoute(async (req, res) => {
+  res.json(await services.find(withOrg({}, req)).sort({ updatedAt: -1 }));
+}));
 
-// org id from environment
-const org = process.env.ORG_ID;
+router.get('/search', asyncRoute(async (req, res) => {
+  if (!['name', 'description'].includes(req.query.searchBy)) throw new HttpError(400, 'Invalid searchBy');
+  const key = req.query.searchBy;
+  res.json(await services.find(withOrg({
+    [key]: { $regex: escapeRegex(req.query[key]), $options: 'i' }
+  }, req)));
+}));
 
-// API endpoint to all services for org
-router.get('/', authMiddleWare, (req, res, next) => {
-  services
-    .find({ org: org }, (error, data) => {
-      if (error) {
-        return next(error);
-      } else {
-        res.json(data);
-      }
-    })
-    .sort({ updatedAt: -1 });
-});
+router.get('/id/:id', asyncRoute(async (req, res) => {
+  const service = await services.findOne(withOrg({ _id: objectId(req.params.id) }, req));
+  if (!service) throw new HttpError(404, 'Service not found');
+  res.json(service);
+}));
 
-// API endpoint to GET single service by ID
-router.get('/id/:id', authMiddleWare, (req, res, next) => {
-  services.findOne({ _id: req.params.id, org: org }, (error, data) => {
-    if (error) {
-      return next(error);
-    } else if (!data) {
-      res.status(400).send('Service not found');
-    } else {
-      res.json(data);
-    }
-  });
-});
+router.post('/', editor, asyncRoute(async (req, res) => {
+  const service = fields(req.body, serviceFields);
+  service.org = req.user.orgId;
+  await services.create(service);
+  res.status(200).send('New service created successfully');
+}));
 
-// API endpoint to GET entries based on search query
-router.get('/search', authMiddleWare, (req, res, next) => {
-  const dbQuery = { org: org };
-  switch (req.query.searchBy) {
-    case 'name':
-      dbQuery.name = { $regex: `${req.query.name}`, $options: "i" };
-      break;
-    case 'description':
-      dbQuery.description = {
-        $regex: `${req.query.description}`,
-        $options: "i",
-      };
-      break;
-    default:
-      return res.status(400).send('invalid searchBy');
+router.put('/update/:id', editor, asyncRoute(async (req, res) => {
+  const service = await services.findOneAndUpdate(
+    withOrg({ _id: objectId(req.params.id) }, req),
+    { $set: fields(req.body, serviceFields) },
+    { new: true, runValidators: true }
+  );
+  if (!service) throw new HttpError(404, 'Service not found');
+  res.send('Service updated successfully');
+}));
+
+router.delete('/:id', editor, asyncRoute(async (req, res) => {
+  const id = objectId(req.params.id);
+  const filter = withOrg({ _id: id }, req);
+  if (!(await services.findOne(filter))) throw new HttpError(404, 'Service not found');
+  if (await events.exists(withOrg({ services: id }, req))) {
+    throw new HttpError(400, 'Service is being used by events');
   }
-  services.find(dbQuery, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      res.json(data);
-    }
-  });
-});
-
-// API endpoint to POST new service
-router.post('/', authMiddleWare, (req, res, next) => {
-  const newService = req.body;
-  newService.org = [org];
-  services.create(newService, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      return res.status(200).send('New service created successfully');
-    }
-  });
-});
-
-// API endpoint to PUT -> update service
-router.put('/update/:id', authMiddleWare, (req, res, next) => {
-  services.findByIdAndUpdate(req.params.id, req.body, (error, data) => {
-    if (error) {
-      return next(error);
-    } else {
-      if (!data)
-        res.status(400).send("Service not found.")
-      else
-        res.status(201).send('Service updated successfully');
-    }
-  });
-});
-
-// API endpoint to hard DELETE event by ID
-router.delete('/:id', authMiddleWare, async (req, res, next) => {
-  // only delete service if no events are using that service
-  const serviceEvents = await events.find({ services: req.params.id, org: org })
-
-  if (serviceEvents.length !== 0) {
-    res
-        .status(400)
-        .send('Service can not be deleted since it is being used by events.');
-    return;
-  }
-
-  services.findOne({ _id: req.params.id, org: org }, (error, data) => {
-    if (error) {
-      return next(error);
-    } else if (!data) {
-      res.status(400).send('Service not found');
-    } else {
-      services.findOneAndDelete(
-        { _id: req.params.id, org: org },
-        (error, data) => {
-          if (error) {
-            return next(error);
-          } else if (!data) {
-            res.status(400).send('Service not found');
-          } else {
-            res.status(200).send('Service deleted successfully');
-          }
-        }
-      );
-    }
-  });
-});
+  if (!(await services.findOneAndDelete(filter))) throw new HttpError(404, 'Service not found');
+  res.send('Service deleted successfully');
+}));
 
 module.exports = router;
+
