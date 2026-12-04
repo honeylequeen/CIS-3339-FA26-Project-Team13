@@ -86,7 +86,7 @@ The browser only lets the frontend call the backend if the backend allows the fr
 
     CORS_ORIGIN=https://<name>.netlify.app
 
-No trailing slash, and it must match the protocol (`https`). For local development it stays `http://localhost:5173`.
+No trailing slash, and it must match the protocol (`https`). For local use, `backend/.env` allows both the dev server and the production preview: `CORS_ORIGIN=http://localhost:5173,http://localhost:4173`.
 
 ## Troubleshooting
 
