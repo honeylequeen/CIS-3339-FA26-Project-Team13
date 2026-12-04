@@ -5,6 +5,9 @@ import { useLoggedInUserStore } from '../store/loggedInUser'
 const routes = [
   {
     path: '/',
+    // Sprint 3: the dashboard loads client and event data, which the backend
+    // now only sends to logged-in users, so the dashboard needs a login too
+    meta: { requiresAuth: true },
     component: () => import('../views/home.vue')
   },
   {
